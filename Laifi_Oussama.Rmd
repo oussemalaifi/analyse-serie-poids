@@ -1,0 +1,246 @@
+---
+title: "Sae_SerieChron_LAIFI_Oussama"
+output: html_document
+date: "2025-12-09"
+---
+## 1) ##
+```{r}
+# Chargement des bibliothèques
+library(readxl)
+
+library(readr)
+library(dplyr)
+library(lubridate)
+library(stringr)
+
+# --- 1. Importation des données ---
+# Assurez-vous que les fichiers sont dans votre répertoire de travail
+poids_phase_1 <- read_excel("C:/Users/hamal/Desktop/Sae serie chrono/poids.xlsx",sheet= 1)
+poids_phase_2 <- read_excel("C:/Users/hamal/Desktop/Sae serie chrono/poids.xlsx",sheet= 2)
+
+# Fonction utilitaire pour normaliser l'heure (ex: "9h30" -> "9:30", "17h" -> "17:00")
+clean_heure_format <- function(h_col) {
+  h_col %>%
+    str_replace("h$", ":00") %>%  # Remplace le 'h' final par ':00' (ex: 17h -> 17:00)
+    str_replace("h", ":")         # Remplace le 'h' au milieu par ':' (ex: 9h30 -> 9:30)
+}
+
+# --- 2. Prétraitement Phase 1 ---
+data_phase_1 <- poids_phase_1 %>%
+  # On ne garde que les lignes où le poids est mesuré
+  filter(!is.na(Poids)) %>%
+  mutate(
+    # Conversion de la date (format YYYY-MM-DD)
+    Jour = ymd(Jour),
+    # Nettoyage et création d'un objet DateTime complet
+    Heure_clean = clean_heure_format(Heure),
+    DateTime = ymd_hm(paste(Jour, Heure_clean)),
+    # Création d'une variable numérique pour l'heure (utile pour analyser la variation intra-journalière)
+    # Ex: 9h30 devient 9.5
+    Heure_decimale = hour(DateTime) + minute(DateTime)/60
+  ) %>%
+  select(DateTime, Jour, Heure_decimale, Poids)
+
+# --- 3. Prétraitement Phase 2 ---
+data_phase_2 <- poids_phase_2 %>%
+  filter(!is.na(Poids)) %>%
+  rename(Graisse_percent = `Graisse_%`) %>% # Renommer pour éviter les caractères spéciaux
+  mutate(
+    # Conversion de la date (format avec slash YYYY/MM/DD géré par ymd)
+    Jour = ymd(Jour),
+    Heure_clean = clean_heure_format(Heure),
+    DateTime = ymd_hm(paste(Jour, Heure_clean)),
+    Heure_decimale = hour(DateTime) + minute(DateTime)/60,
+    # Calcul de la masse grasse en kg (Poids * %Graisse)
+    Masse_Graisse_kg = Poids * (Graisse_percent / 100)
+  ) %>%
+  select(DateTime, Jour, Heure_decimale, Poids, Graisse_percent, Masse_Graisse_kg)
+
+# --- Aperçu des données nettoyées ---
+glimpse(data_phase_1)
+glimpse(data_phase_2)
+```
+
+## 2) ##
+
+```{r}
+library(ggplot2)
+
+# --- Ajustement du modèle de régression locale (LOESS) ---
+# span = 0.5 contrôle le lissage (plus petit = plus flexible)
+modele_intraday <- loess(Poids ~ Heure_decimale, data = data_phase_1, span = 0.5)
+
+# --- Visualisation ---
+ggplot(data_phase_1, aes(x = Heure_decimale, y = Poids)) +
+  # Points réels (transparents pour mieux voir la densité)
+  geom_point(alpha = 0.4, color = "grey30") +
+  # Courbe de tendance LOESS moyenne
+  geom_smooth(method = "loess", span = 0.5, color = "blue", size = 1.5, se = FALSE) +
+  labs(
+    title = "Variation moyenne du poids au cours de la journée (Phase 1)",
+    x = "Heure de la journée (décimale)",
+    y = "Poids (kg)",
+    caption = "La courbe bleue représente l'estimation par régression locale"
+  ) +
+  theme_minimal()
+
+# --- Prediction de la variation ---
+# Pour voir concrètement l'écart, on peut prédire le poids à 8h et à 20h
+heures_test <- data.frame(Heure_decimale = c(8, 20))
+poids_estimes <- predict(modele_intraday, newdata = heures_test)
+
+cat("Estimation du poids moyen à 8h00 :", round(poids_estimes[1], 1), "kg\n")
+cat("Estimation du poids moyen à 20h00 :", round(poids_estimes[2], 1), "kg\n")
+cat("Variation estimée :", round(poids_estimes[2] - poids_estimes[1], 2), "kg")
+```
+
+
+## 3) ##
+```{r}
+# Assurez-vous d'avoir exécuté le code de prétraitement précédent
+library(dplyr)
+library(ggplot2)
+
+# --- Etape 1 : Création du modèle de variation journalière (sur Phase 1) ---
+# Calcul de la moyenne par jour pour isoler la variation intra-journalière
+data_phase_1 <- data_phase_1 %>%
+  group_by(Jour) %>%
+  mutate(Poids_Moyen_Jour = mean(Poids),
+         Variation_Poids = Poids - Poids_Moyen_Jour) %>%
+  ungroup()
+
+# Création du modèle LOESS (Variation ~ Heure)
+# On modélise l'écart par rapport à la moyenne en fonction de l'heure
+modele_variation <- loess(Variation_Poids ~ Heure_decimale, 
+                          data = data_phase_1, 
+                          span = 0.5)
+
+# --- Etape 2 : Application de la correction sur la Phase 2 ---
+data_phase_2_corrigee <- data_phase_2 %>%
+  mutate(
+    # On prédit la "variation artificielle" due à l'heure pour chaque mesure
+    Correction_Estimee = predict(modele_variation, newdata = data.frame(Heure_decimale = Heure_decimale)),
+    # On soustrait cette variation pour obtenir le poids "normalisé" (moyenne du jour)
+    Poids_Corrige = Poids - Correction_Estimee
+  )
+
+# --- Etape 3 : Estimation de l'évolution (Régression linéaire) ---
+modele_perte <- lm(Poids_Corrige ~ Jour, data = data_phase_2_corrigee)
+
+# Affichage des résultats
+cat("Estimation de la perte de poids journalière :", abs(round(coef(modele_perte)["Jour"], 3)), "kg/jour\n")
+
+summary(modele_perte)
+
+# --- Visualisation ---
+ggplot(data_phase_2_corrigee, aes(x = Jour)) +
+  geom_point(aes(y = Poids, color = "Poids Brut"), size = 2, alpha = 0.6) +
+  geom_point(aes(y = Poids_Corrige, color = "Poids Corrigé"), shape = 17, size = 3) +
+  geom_smooth(aes(y = Poids_Corrige), method = "lm", color = "darkgreen", se = TRUE) +
+  labs(
+    title = "Évolution du poids corrigée des variations horaires (Phase 2)",
+    y = "Poids (kg)",
+    color = "Type de mesure"
+  ) +
+  theme_minimal()
+```
+
+## 4) ##
+```{r}
+library(ggplot2)
+library(dplyr)
+
+# Calcul de la masse grasse en kg
+data_phase_2 <- data_phase_2 %>%
+  mutate(Masse_Graisse_kg = Poids * (Graisse_percent / 100))
+
+# Estimation de l'évolution (Régression linéaire)
+modele_graisse <- lm(Masse_Graisse_kg ~ Jour, data = data_phase_2)
+
+# Extraction de la pente
+pente_graisse <- coef(modele_graisse)["Jour"] # en kg/jour
+
+cat("Estimation de la perte de graisse journalière :", abs(round(pente_graisse, 3)), "kg/jour\n")
+
+# Visualisation
+ggplot(data_phase_2, aes(x = Jour, y = Masse_Graisse_kg)) +
+  geom_point(color = "orange", size = 3) +
+  geom_smooth(method = "lm", color = "red", se = FALSE) +
+  labs(
+    title = "Évolution de la masse graisseuse (kg) pendant la Phase 2",
+    subtitle = paste("Tendance :", round(pente_graisse * 7, 2), "kg perdus par semaine"),
+    y = "Masse Grasse (kg)",
+    x = "Date"
+  ) +
+  theme_minimal()
+```
+
+## 5) ##
+```{r}
+library(ggplot2)
+library(dplyr)
+library(lubridate)
+
+# Supposons que 'data_phase_2' est déjà chargé et contient 'Masse_Graisse_kg'
+# (Calculé comme : Poids * Graisse_percent / 100)
+
+# Modèle linéaire pour estimer la perte
+modele_graisse <- lm(Masse_Graisse_kg ~ Jour, data = data_phase_2)
+resume_modele <- summary(modele_graisse)
+
+# Calcul de la perte totale selon le modèle (Valeur Fin - Valeur Début)
+dates_extremes <- data.frame(Jour = c(min(data_phase_2$Jour), max(data_phase_2$Jour)))
+predictions <- predict(modele_graisse, newdata = dates_extremes)
+perte_estimee <- predictions[1] - predictions[2]
+
+# Affichage du résultat
+cat("Perte de matière grasse estimée (selon la tendance) :", round(perte_estimee, 2), "kg\n")
+cat("Vitesse de perte :", abs(round(coef(modele_graisse)["Jour"], 3)), "kg/jour\n")
+
+# Graphique
+ggplot(data_phase_2, aes(x = Jour, y = Masse_Graisse_kg)) +
+  # Points de mesure
+  geom_point(color = "darkorange", size = 3, alpha = 0.8) +
+  # Droite de régression
+  geom_smooth(method = "lm", color = "firebrick", se = TRUE, fill = "pink", alpha = 0.3) +
+  labs(
+    title = "Évolution de la quantité de matière grasse (kg)",
+    subtitle = paste("Perte totale estimée :", round(perte_estimee, 2), "kg sur la période"),
+    x = "Date",
+    y = "Masse Grasse (kg)"
+  ) +
+  theme_minimal() +
+  scale_x_date(date_labels = "%d/%m", date_breaks = "2 days")
+```
+
+## 6) ##
+```{r}
+# --- Prévision à J+3 ---
+
+# 1. Récupération du modèle linéaire précédent
+# modele_graisse <- lm(Masse_Graisse_kg ~ Jour, data = data_phase_2)
+
+# 2. Création de la nouvelle date cible (Dernier jour + 3 jours)
+date_fin_reelle <- max(data_phase_2$Jour)
+date_projection <- date_fin_reelle + days(3)
+
+# 3. Prédiction de la masse grasse à cette date
+nouvelle_donnee <- data.frame(Jour = date_projection)
+gras_final_projete <- predict(modele_graisse, newdata = nouvelle_donnee)
+
+# 4. Calcul de la perte totale projetée
+# On reprend la valeur initiale estimée par le modèle (l'intercept) pour être cohérent
+gras_initial_estime <- predict(modele_graisse, newdata = data.frame(Jour = min(data_phase_2$Jour)))
+
+perte_totale_projetee <- gras_initial_estime - gras_final_projete
+perte_suppl_3jours <- abs(coef(modele_graisse)["Jour"] * 3)
+
+# Affichage
+cat("--- Prévisions pour 3 jours supplémentaires ---\n")
+cat("Date de fin théorique :", format(date_projection, "%d/%m/%Y"), "\n")
+cat("Masse grasse projetée :", round(gras_final_projete, 2), "kg\n")
+cat("Perte supplémentaire   :", round(perte_suppl_3jours, 3), "kg\n")
+cat("Perte totale cumulée   :", round(perte_totale_projetee, 3), "kg\n")
+```
+
+
