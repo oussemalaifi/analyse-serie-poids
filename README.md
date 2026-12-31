@@ -1,29 +1,31 @@
-# Perte de poids : séparer le signal du bruit
+# Weight loss: separating signal from noise
 
-Le poids varie au cours d'une même journée. Ce projet estime cette variation, la retire des mesures, puis évalue la perte réelle d'un sujet suivi pendant deux semaines.
+Body weight varies within a single day. This project estimates that variation, removes it from the measurements, then assesses the real weight loss of one person followed for two weeks.
 
-![Évolution du poids corrigée des variations horaires](docs/poids-corrige.png)
+![Weight over time, corrected for time of day](docs/poids-corrige.png)
 
-## Méthode
+*Weight in kg over phase 2. Red: raw measurements. Blue: corrected for the time of day.*
 
-1. **Phase 1** : 80 pesées à différentes heures, pour modéliser la variation journalière (LOESS)
-2. **Correction** : cette variation est retirée des 15 mesures de la phase 2
-3. **Phase 2** : régression linéaire sur le poids corrigé, puis sur la masse grasse
+## Method
 
-## Résultats
+1. **Phase 1**: 80 weigh-ins at different times, to model the daily variation (LOESS)
+2. **Correction**: that variation is removed from the 15 measurements of phase 2
+3. **Phase 2**: linear regression on corrected weight, then on fat mass
 
-| Mesure | Estimation |
+## Results
+
+| Measure | Estimate |
 |---|---|
-| Écart moyen entre 8 h et 20 h | +0,37 kg |
-| Perte de poids | 0,163 kg par jour (R² = 0,72, p < 0,001) |
-| Perte de masse grasse sur la période | 1,88 kg |
+| Average gap between 8 am and 8 pm | +0.37 kg |
+| Weight loss | 0.163 kg per day (R² = 0.72, p < 0.001) |
+| Fat loss over the period | 1.88 kg |
 
-## Limites
+## Limits
 
-Un seul sujet et 15 mesures en phase 2 : le résultat ne se généralise pas. La masse grasse varie beaucoup d'un jour à l'autre, et son estimation reste fragile.
+With one person and 15 measurements in phase 2, the result does not generalise. Fat mass varies a lot from day to day, so that estimate is fragile.
 
-## Lancer le projet
+## Run it
 
-Ouvrir `Laifi_Oussama.Rmd` dans RStudio, avec `poids.xlsx` dans le même dossier. Le rendu est disponible dans `Laifi_Oussama.html`.
+Open `Laifi_Oussama.Rmd` in RStudio, with `poids.xlsx` in the same folder. The rendered version is `Laifi_Oussama.html`, in French.
 
-**Stack** : R, dplyr, ggplot2, lubridate, R Markdown
+**Stack**: R, dplyr, ggplot2, lubridate, R Markdown
