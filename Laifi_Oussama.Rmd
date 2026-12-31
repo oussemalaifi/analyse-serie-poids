@@ -15,8 +15,8 @@ library(stringr)
 
 # --- 1. Importation des données ---
 # Assurez-vous que les fichiers sont dans votre répertoire de travail
-poids_phase_1 <- read_excel("C:/Users/hamal/Desktop/Sae serie chrono/poids.xlsx",sheet= 1)
-poids_phase_2 <- read_excel("C:/Users/hamal/Desktop/Sae serie chrono/poids.xlsx",sheet= 2)
+poids_phase_1 <- read_excel("poids.xlsx",sheet= 1)
+poids_phase_2 <- read_excel("poids.xlsx",sheet= 2)
 
 # Fonction utilitaire pour normaliser l'heure (ex: "9h30" -> "9:30", "17h" -> "17:00")
 clean_heure_format <- function(h_col) {
